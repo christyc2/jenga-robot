@@ -1,0 +1,204 @@
+\documentclass{article}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+\title{jenga_robot}
+\author{christy24 }
+\date{November 2026}
+
+\begin{document}
+
+\section{Reachability Experiment Findings}
+
+\subsection{Main Finding}
+
+The arm's primary limitations were horizontal end-effector orientation and contact maintenance, rather than vertical reach or overall positional reach. The most reliable targets were:
+
+\begin{itemize}
+    \item Axis A: left block
+    \item Axis B: right block
+    \item Middle blocks were never pushed successfully.
+\end{itemize}
+
+\subsection{Results by Block Position}
+
+\begin{table}[ht]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lclcl}
+\toprule
+\textbf{Layer axis / position} & \textbf{Tests} & \textbf{Results} &
+\textbf{Graspable after push} & \textbf{Finding} \\
+\midrule
+A--Left   & 4 & 4 straight                    & 4/4 & Most reliable configuration \\
+A--Middle & 5 & 3 unreachable, 2 lost contact & 0/5 & Gripper cannot maintain the required orientation \\
+A--Right  & 3 & 1 unreachable, 2 lost contact & 0/3 & Wrong side of the arm's favorable workspace \\
+B--Right  & 5 & 4 straight, 1 drifted         & 5/5 & Most reliable configuration for Axis B \\
+B--Middle & 4 & 4 unreachable                 & 0/4 & Consistently inaccessible \\
+B--Left   & 3 & 1 straight, 2 unreachable     & 1/3 & Occasionally possible, but unreliable \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Results by block position.}
+\end{table}
+
+\subsection{Results by Tower Angle}
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{ccclc}
+\toprule
+\textbf{Tower angle} & \textbf{Tests} & \textbf{Straight} &
+\textbf{Other result} & \textbf{Strictly clean pushes} \\
+\midrule
+$30^\circ$ & 4  & 2 & 2 unreachable                 & 1 \\
+$45^\circ$ & 10 & 3 & 6 unreachable, 1 drifted      & 0 \\
+$60^\circ$ & 10 & 4 & 2 unreachable, 4 lost contact & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Results by tower angle.}
+\end{table}
+
+The tower angles were tested using different target blocks, so the results do not constitute a controlled comparison. Nevertheless, changing the tower angle did not resolve middle-block access. The $30^\circ$ setup was also more difficult for Axis B, suggesting that it should not be used as the primary setup.
+
+\subsection{Conclusions}
+
+\begin{enumerate}
+    \item \textbf{Use A--left and B--right blocks for the next phase.}
+    These were the two most reliable regions of the SO-101 workspace.
+
+    \item \textbf{Vertical reach was sufficient for the initial experiments.}
+    Successful pushes occurred from layers 1 through 9. Block position and required end-effector orientation were more limiting than height.
+
+    \item \textbf{A reachable contact configuration did not guarantee a feasible push trajectory.}
+    Four trials lost contact and one trial drifted, demonstrating that maintaining alignment throughout the trajectory is a separate control problem.
+
+    \item \textbf{Tower disturbance remained significant.}
+    Only one trial satisfied the strict clean-push criterion. Several straight pushes still produced substantial tower motion.
+\end{enumerate}
+
+\subsection{Technical Notes}
+
+\begin{itemize}
+    \item \textbf{Configuration space:} Excluding the gripper actuator, the arm configuration is
+    \[
+        q =
+        \begin{bmatrix}
+            q_1 & q_2 & q_3 & q_4 & q_5
+        \end{bmatrix}^{T}
+        \in \mathcal{C} \subset \mathbb{R}^{5},
+    \]
+    where each \(q_i\) is a joint angle.
+
+    \item \textbf{Task space:} A general end-effector pose belongs to \(SE(3)\), which has six dimensions:
+    \[
+        x =
+        \begin{bmatrix}
+            p_x & p_y & p_z & \phi & \theta & \psi
+        \end{bmatrix}^{T},
+    \]
+    corresponding to three position and three orientation variables.
+
+    \item \textbf{Forward kinematics:} The arm maps its five-dimensional configuration into the six-dimensional task space:
+    \[
+        x = f(q).
+    \]
+
+    \item \textbf{Jacobian:} The spatial Jacobian has shape
+    \[
+        J(q) \in \mathbb{R}^{6 \times 5}.
+    \]
+    Therefore,
+    \[
+        \operatorname{rank}\!\left(J(q)\right) \leq 5,
+    \]
+    so the arm cannot generate an arbitrary six-dimensional end-effector velocity or independently control all six pose variables.
+
+    \item \textbf{Reachable task-space set:} The set
+    \[
+        \mathcal{W}
+        =
+        \left\{
+            f(q) \mid q \in \mathcal{C}_{\mathrm{free}}
+        \right\}
+    \]
+    contains the end-effector poses reachable under joint-limit and collision constraints. It occupies only a subset of the full six-dimensional task space.
+
+    \item \textbf{Experimental observation:} The tower can lie inside the arm's positional workspace while the required end-effector orientation remains unreachable.
+
+    \item \textbf{Path constraint:} Reaching the block's contact pose is insufficient. The complete push-and-retreat trajectory must remain inside the collision-free reachable set while maintaining the required orientation.
+
+    \item \textbf{Joint limits and collisions:} Joint limits, self-collisions, table collisions, and tower collisions further reduce the practically usable workspace.
+
+    \item \textbf{Singularities:} At configurations where
+    \[
+        \operatorname{rank}\!\left(J(q)\right) < 5,
+    \]
+    the arm loses additional instantaneous task-space motion directions.
+
+    \item \textbf{System classification:} The arm is fully actuated in its five-dimensional configuration space because it has an actuator for each of its five arm joints.
+
+    \item \textbf{Task-space limitation:} The SO-101 may be described as kinematically underactuated relative to a full six-dimensional pose task, or simply as a five-DOF manipulator that cannot realize arbitrary poses in \(SE(3)\).
+
+    \item \textbf{Holonomic system:} The end-effector pose is determined directly by the current joint configuration through
+    \[
+        x = f(q).
+    \]
+    The arm's kinematic constraints can be expressed in terms of its configuration, so the arm is holonomic.
+
+    \item \textbf{Nonholonomic constraint:} A nonholonomic system has velocity constraints that cannot be reduced to configuration-only constraints. A standard example is a wheeled robot subject to a no-sideways-slip constraint.
+
+    \item \textbf{Mobile manipulation:} Adding a mobile base changes the arm's base frame relative to the object and expands the combined system's reachable task-space set.
+
+    \item \textbf{Combined configuration space:} A planar mobile manipulator could have the configuration
+    \[
+        q_{\mathrm{combined}}
+        =
+        \begin{bmatrix}
+            x_b & y_b & \theta_b & q_1 & \cdots & q_5
+        \end{bmatrix}^{T},
+    \]
+    allowing the robot to reposition the arm before attempting a desired task-space pose.
+
+    \item \textbf{Important distinction:} A differential-drive mobile base may itself be nonholonomic, but its ability to reposition over time can still make many more arm end-effector poses reachable.
+\end{itemize}
+
+
+\section{Perception}
+
+\subsection{D435 RGB and Stereo Depth Sensing}
+
+\begin{itemize}
+    \item The \textbf{RGB camera} captures color and texture for recognizing the tower, block boundaries, and visible surfaces.
+    
+    \item Two \textbf{infrared cameras} capture grayscale views from slightly different horizontal positions.
+    
+    \item \textbf{Stereo matching} finds corresponding scene points in the left and right infrared images.
+    
+    \item The horizontal pixel difference between corresponding points is the \textbf{disparity}:
+    \[
+    d = u_L - u_R.
+    \]
+    
+    \item Depth is computed using:
+    \[
+    Z = \frac{fB}{d},
+    \]
+    where $f$ is the focal length and $B$ is the baseline between the infrared cameras.
+    
+    \item Larger disparity indicates a closer point, while smaller disparity indicates a farther point.
+    
+    \item The depth image is aligned with the RGB image to associate each color pixel with a metric distance.
+    
+    \item RGB provides \textbf{appearance information}, while infrared stereo provides \textbf{3D geometry}.
+\end{itemize}
+
+
+\end{document}
