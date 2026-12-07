@@ -200,5 +200,1063 @@ The tower angles were tested using different target blocks, so the results do no
     \item RGB provides \textbf{appearance information}, while infrared stereo provides \textbf{3D geometry}.
 \end{itemize}
 
+\subsection{RealSense Camera Setup}
+
+\begin{itemize}
+    \item Built and installed librealsense 2.59.2 with Python bindings for Apple-silicon macOS.
+    \item Connected and detected the D435 over USB 3.2. Confirmed access to the camera using elevated USB permissions on macOS.
+    \item Successfully streamed synchronized:
+    \begin{itemize}
+        \item Depth: \(640 \times 480\) at 30 FPS
+        \item RGB: \(640 \times 480\) at 30 FPS
+    \end{itemize}
+\end{itemize}
+
+Using a top-down coordinate convention with \(+x\) to the robot's right and
+\(+y\) forward, the tower and camera were positioned approximately as follows:
+
+\begin{itemize}
+    \item Tower position: \(0.40\,\mathrm{m}\) directly in front of the robot base.
+    \item RealSense position: \(0.15\,\mathrm{m}\) to the right of the robot base.
+    \item RealSense height: \(0.135\,\mathrm{m}\) above the tabletop.
+    \item Camera orientation: aimed inward toward the center of the tower.
+    \item RGB and aligned depth streams: \(640 \times 480\) at \(30\,\mathrm{Hz}\).
+\end{itemize}
+
+In the horizontal plane, the camera-to-tower displacement is approximately
+
+\[
+\Delta \mathbf{p}
+=
+\begin{bmatrix}
+-0.15 \\
+0.40
+\end{bmatrix}
+\mathrm{m}.
+\]
+
+Therefore, the expected camera-to-tower distance is
+
+\[
+d_{C,T}
+=
+\sqrt{(0.15)^2 + (0.40)^2}
+=
+0.4272\,\mathrm{m}.
+\]
+
+The corresponding inward camera angle relative to the robot's forward direction is
+
+\[
+\theta
+=
+\tan^{-1}\left(\frac{0.15}{0.40}\right)
+\approx
+20.6^\circ.
+\]
+
+The aligned RealSense depth measurement at the center of the tower was
+
+\[
+d_{\mathrm{measured}} = 0.429\,\mathrm{m}.
+\]
+
+Ignoring the small vertical displacement between the camera and sampled tower
+point, the difference from the expected geometric distance was
+
+\[
+e
+=
+\left|0.429 - 0.4272\right|
+=
+0.0018\,\mathrm{m}
+=
+1.8\,\mathrm{mm}.
+\]
+
+Thus, the \(0.40\,\mathrm{m}\) robot-to-tower distance and the
+\(0.429\,\mathrm{m}\) camera depth measurement are consistent: they represent
+the tower in different coordinate frames. The robot-base-frame position
+\(\mathbf{p}_B\) is not equal to the camera-frame position \(\mathbf{p}_C\):
+
+\[
+\mathbf{p}_B \neq \mathbf{p}_C.
+\]
+
+\subsection{Experiment 1: Depth Validation}
+
+The purpose of this experiment was to evaluate the RealSense D435's depth
+accuracy, temporal repeatability, and invalid-pixel rate over the expected
+working range. The temporal standard deviation is how much the estimated depth changes across frames while the target and camera remain stationary. An invalid pixel is a pixel where the RealSense could not calculate a reliable depth, typically stored as depth \(0\).
+
+A flat target was placed at reference distances of
+\(0.30\,\mathrm{m}\), \(0.43\,\mathrm{m}\), and \(0.55\,\mathrm{m}\).
+At each distance, 100 aligned RGB-depth frames were collected. Depth was
+measured using the median valid value within a \(21 \times 21\)-pixel region
+at the center of the target. Median value was selected over the mean to resist outliers.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{ccccc}
+\hline
+Reference & Estimate & Absolute Error & Temporal Std. & Invalid Pixels \\
+\hline
+\(0.300\,\mathrm{m}\) & \(0.314\,\mathrm{m}\) & \(14\,\mathrm{mm}\) &
+\(0.6\,\mathrm{mm}\) & \(0.09\%\) \\
+\(0.430\,\mathrm{m}\) & \(0.439\,\mathrm{m}\) & \(9\,\mathrm{mm}\) &
+\(0.7\,\mathrm{mm}\) & \(0.00\%\) \\
+\(0.550\,\mathrm{m}\) & \(0.553\,\mathrm{m}\) & \(3\,\mathrm{mm}\) &
+\(1.3\,\mathrm{mm}\) & \(0.01\%\) \\
+\hline
+\end{tabular}
+\caption{RealSense D435 depth-validation results.}
+\end{table}
+
+The mean absolute error was approximately
+
+\[
+\mathrm{MAE}
+=
+\frac{14+9+3}{3}
+=
+8.7\,\mathrm{mm}.
+\]
+
+The camera consistently overestimated the reference distance, suggesting a
+small systematic offset in the measurement setup. However, the temporal
+standard deviation remained below \(1.3\,\mathrm{mm}\), and more than
+\(99.9\%\) of sampled pixels were valid. The depth signal is therefore highly
+repeatable and suitable for tower segmentation and coarse 3D localization,
+although final contact should use calibration or closed-loop correction with the second camera mounted on the robot gripper.
+
+\subsection{Experiment 2: Marker-Based Pose Localization}
+
+The purpose of this experiment was to establish a reliable marker-based
+reference pose for evaluating the later markerless localization pipeline. A
+temporary ArUco marker was rigidly attached to the end face of a "left" block
+oriented along tower axis \(A\), on the 7th layer.
+
+The marker was selected from OpenCV's \texttt{DICT\_4X4\_50} dictionary and
+had ID \(0\). Its nominal side length was \(30\,\mathrm{mm}\), and the measured
+width of the outer black square was supplied to the pose-estimation algorithm.
+The surrounding white margin was retained to provide a clear boundary for
+corner detection.
+
+The stationary RealSense D435 captured aligned RGB and depth streams at
+
+\[
+640\times480
+\quad\text{and}\quad
+30\,\mathrm{Hz}.
+\]
+
+The camera, tower, block, and marker remained stationary while 100 consecutive
+frames were collected.
+
+\textbf{Pose-Estimation Procedure:}
+
+For each RGB frame, the ArUco detector identified the marker and returned its
+four image-space corners:
+
+\[
+\mathbf u_i=
+\begin{bmatrix}
+u_i\\
+v_i
+\end{bmatrix},
+\qquad
+i\in\{1,2,3,4\}.
+\]
+
+The corner coordinates were refined to subpixel precision. For a marker with
+measured side length \(s\), the corresponding corners in the marker coordinate
+frame were defined as
+
+\[
+\begin{aligned}
+\mathbf p_1 &= (-s/2,\phantom{-}s/2,0),&
+\mathbf p_2 &= (\phantom{-}s/2,\phantom{-}s/2,0),\\
+\mathbf p_3 &= (\phantom{-}s/2,-s/2,0),&
+\mathbf p_4 &= (-s/2,-s/2,0).
+\end{aligned}
+\]
+
+OpenCV's \texttt{SOLVEPNP\_IPPE\_SQUARE} algorithm used these 3D--2D
+correspondences and the RealSense RGB intrinsic matrix \(K\) to estimate the
+marker rotation \(R\) and translation \(\mathbf t\). The estimated pose
+satisfies
+
+\[
+\mathbf u_i
+\sim
+K\left(R\mathbf p_i+\mathbf t\right).
+\]
+
+The resulting marker pose in the camera frame was represented as
+
+\[
+{}^{C}T_M=
+\begin{bmatrix}
+R & \mathbf t\\
+0 & 1
+\end{bmatrix},
+\qquad
+\mathbf t=
+\begin{bmatrix}
+X_C\\
+Y_C\\
+Z_C
+\end{bmatrix}.
+\]
+
+The RealSense camera-frame convention was
+
+\begin{itemize}
+    \item \(+X_C\): camera right,
+    \item \(+Y_C\): camera down,
+    \item \(+Z_C\): forward from the camera.
+\end{itemize}
+
+The aligned RealSense depth estimate was calculated as the median valid depth
+within an \(11\times11\)-pixel region centered on the detected marker. The
+difference between the PnP and RealSense depth estimates was
+
+\[
+e_Z
+=
+\left|
+Z_{\mathrm{PnP}}-Z_{\mathrm{depth}}
+\right|.
+\]
+
+The consistency of the estimated pose with the observed image corners was
+measured using mean reprojection error:
+
+\[
+e_{\mathrm{reproj}}
+=
+\frac{1}{4}
+\sum_{i=1}^{4}
+\left\|
+\mathbf u_i-\hat{\mathbf u}_i
+\right\|_2,
+\]
+
+where \(\hat{\mathbf u}_i\) is the image location predicted by projecting
+marker corner \(\mathbf p_i\) using the estimated pose.
+
+For orientation analysis, each Rodrigues rotation vector was converted into a
+rotation matrix \(R_i\). The average matrix was projected onto the rotation
+group \(SO(3)\) using singular-value decomposition to obtain the mean rotation
+\(\overline{R}\). The angular deviation of each estimate from the mean was
+
+\[
+e_{R,i}
+=
+\cos^{-1}
+\left(
+\frac{
+\operatorname{tr}\left(\overline{R}^{T}R_i\right)-1
+}{2}
+\right).
+\]
+
+For each of the 100 frames, the system recorded
+
+\begin{itemize}
+    \item detection success,
+    \item PnP translation \((X_C,Y_C,Z_C)\),
+    \item Rodrigues rotation vector,
+    \item aligned RealSense depth,
+    \item PnP--depth difference, and
+    \item reprojection error.
+\end{itemize}
+
+Before stationary data collection, the tagged block was manually translated
+and rotated. The detected outline and rendered coordinate axes followed the
+marker without an observed discontinuous pose flip.
+
+\textbf{Success Criteria}
+
+The marker-based localization experiment was considered successful if
+
+\begin{itemize}
+    \item the marker was detected in at least \(95\%\) of stationary frames;
+    \item the rendered coordinate axes remained visually aligned with the
+    marker without discontinuous pose flips;
+    \item the temporal standard deviation of each translation coordinate
+    remained below \(2\,\mathrm{mm}\);
+    \item the mean angular deviation from the average marker orientation
+    remained below \(1^\circ\);
+    \item the mean reprojection error remained below \(1\) pixel;
+    \item the mean absolute PnP--depth difference remained below
+    \(10\,\mathrm{mm}\); and
+    \item translating or rotating the marker caused the estimated pose to
+    change in the corresponding direction.
+\end{itemize}
+
+\textbf{Results}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lccc}
+\hline
+Criterion & Threshold & Result & Outcome \\
+\hline
+Detection rate
+& \(\geq95\%\)
+& \(100.0\%\)
+& Pass \\
+
+Translation standard deviation
+& \(<2\,\mathrm{mm}\) per axis
+& \(0.056,\ 0.039,\ 0.582\,\mathrm{mm}\)
+& Pass \\
+
+Mean angular deviation
+& \(<1^\circ\)
+& \(0.254^\circ\)
+& Pass \\
+
+Mean reprojection error
+& \(<1\,\mathrm{pixel}\)
+& \(0.285\,\mathrm{pixels}\)
+& Pass \\
+
+Mean PnP--depth difference
+& \(<10\,\mathrm{mm}\)
+& \(5.968\,\mathrm{mm}\)
+& Pass \\
+
+Qualitative pose tracking
+& Correct direction
+& No observed pose flips
+& Pass \\
+\hline
+\end{tabular}
+\caption{Marker-based localization success criteria and observed results.}
+\end{table}
+
+The marker was detected in all 100 stationary frames. The mean marker
+translation in the RealSense camera frame was
+
+\[
+\overline{\mathbf t}
+=
+\begin{bmatrix}
+-0.033889\\
+-0.019832\\
+\phantom{-}0.412848
+\end{bmatrix}
+\mathrm{m}.
+\]
+
+Therefore, the marker center was estimated to be
+
+\begin{itemize}
+    \item \(33.889\,\mathrm{mm}\) left of the camera optical axis,
+    \item \(19.832\,\mathrm{mm}\) above the optical axis, and
+    \item \(412.848\,\mathrm{mm}\) forward from the camera.
+\end{itemize}
+
+The temporal standard deviations were
+
+\[
+\boldsymbol{\sigma}_{\mathbf t}
+=
+\begin{bmatrix}
+0.056\\
+0.039\\
+0.582
+\end{bmatrix}
+\mathrm{mm}.
+\]
+
+Variation along \(Z_C\) was approximately \(10.3\) times the variation along
+\(X_C\) and \(15.0\) times the variation along \(Y_C\). Thus, the
+forward-distance estimate was less precise than the two image-plane
+coordinates, although its temporal standard deviation remained below
+
+\[
+0.6\,\mathrm{mm}.
+\]
+
+The mean Rodrigues rotation vector was
+
+\[
+\overline{\mathbf r}
+=
+\begin{bmatrix}
+-2.869614\\
+\phantom{-}0.071274\\
+-0.763735
+\end{bmatrix}
+\mathrm{rad}.
+\]
+
+The corresponding mean rotation matrix was
+
+\[
+\overline{R}
+=
+\begin{bmatrix}
+\phantom{-}0.867604 & -0.002212 & \phantom{-}0.497251\\
+-0.089835 & -0.984233 & \phantom{-}0.152365\\
+\phantom{-}0.489074 & -0.176863 & -0.854123
+\end{bmatrix}.
+\]
+
+Combining the mean rotation and translation gives the mean marker pose
+
+\[
+{}^{C}\overline{T}_{M}
+=
+\begin{bmatrix}
+\phantom{-}0.867604 & -0.002212 & \phantom{-}0.497251 & -0.033889\\
+-0.089835 & -0.984233 & \phantom{-}0.152365 & -0.019832\\
+\phantom{-}0.489074 & -0.176863 & -0.854123 & \phantom{-}0.412848\\
+0 & 0 & 0 & 1
+\end{bmatrix}.
+\]
+
+The mean angular deviation from this orientation was
+
+\[
+\overline{e_R}
+=
+0.254^\circ,
+\]
+
+and the maximum angular deviation was
+
+\[
+e_{R,\max}
+=
+1.059^\circ.
+\]
+
+The mean RealSense depth at the marker center was
+
+\[
+\overline{Z}_{\mathrm{depth}}
+=
+0.406880\,\mathrm{m},
+\]
+
+while the mean PnP depth estimate was
+
+\[
+\overline{Z}_{\mathrm{PnP}}
+=
+0.412848\,\mathrm{m}.
+\]
+
+The mean absolute difference between these estimates was
+
+\[
+\overline{e_Z}
+=
+5.968\,\mathrm{mm},
+\]
+
+with a maximum difference of
+
+\[
+e_{Z,\max}
+=
+7.344\,\mathrm{mm}.
+\]
+
+Both values were below the \(10\,\mathrm{mm}\) success threshold. The mean
+difference was also smaller than the \(8.7\,\mathrm{mm}\) mean absolute
+RealSense depth error measured in Experiment 1, so the two independently
+produced depth estimates were consistent within the previously observed depth
+measurement error.
+
+The mean reprojection error was
+
+\[
+\overline{e_{\mathrm{reproj}}}
+=
+0.285\,\mathrm{pixels},
+\]
+
+and the maximum reprojection error was
+
+\[
+e_{\mathrm{reproj},\max}
+=
+0.338\,\mathrm{pixels}.
+\]
+
+Thus, across all sampled frames, the estimated pose projected the known marker
+corners to within approximately one-third of a pixel of their detected image
+locations.
+
+\textbf{Conclusion and Limitations}
+
+The marker-based pipeline satisfied all defined success criteria. It achieved
+a \(100\%\) detection rate, submillimeter translation repeatability, a mean
+orientation deviation of \(0.254^\circ\), a mean PnP--depth discrepancy of
+\(5.968\,\mathrm{mm}\), and a mean reprojection error of \(0.285\) pixels.
+These results establish a quantitative fiducial-based reference for evaluating
+the markerless RGB-D localization pipeline.
+
+The 100-frame sample represented approximately
+
+\[
+\frac{100}{30}
+=
+3.33\,\mathrm{s}
+\]
+
+of observation. The results therefore characterize short-term temporal
+precision, not long-term drift or absolute 3D accuracy.
+
+In addition, the estimated transform is the marker pose \(^{C}T_M\), not the
+block-center pose. Because the marker was rigidly attached to the block, the
+block pose can later be obtained using the fixed marker-to-block transform:
+
+\[
+{}^{C}T_{\mathrm{block}}
+=
+{}^{C}T_M
+{}^{M}T_{\mathrm{block}}.
+\]
+
+The reported rotation vector and rotation matrix describe orientation in the
+RealSense camera frame. They should not yet be interpreted as physical tower
+yaw because the camera frame has not been transformed into a table- or
+robot-aligned coordinate frame.
+
+\subsection{Experiment 3: Markerless Block Localization}
+
+The purpose of this experiment was to estimate the 3D center and push direction
+of one target block without a fiducial marker, then compare the result with the
+marker-based reference from Experiment 2.
+
+\textbf{Procedure and Method}
+
+The RealSense D435 remained stationary and streamed aligned RGB and depth at
+\(640 \times 480\) and \(30\,\mathrm{Hz}\). After carefully removing the marker
+without moving the tower, the four corners of the same block end face were
+selected manually in the RGB image. Manual target selection separated the
+problem of metric pose estimation from the later problem of automatically
+identifying a block.
+
+Only the inner \(70\%\) of the selected face was used for depth processing.
+This reduced contamination from neighboring blocks and depth discontinuities
+along the face boundary. Valid aligned-depth pixels were undistorted and
+back-projected into the RealSense camera frame:
+
+\[
+\mathbf{p}_C
+=
+\begin{bmatrix}
+X & Y & Z
+\end{bmatrix}^{T}
+=
+ZK^{-1}
+\begin{bmatrix}
+u & v & 1
+\end{bmatrix}^{T}.
+\]
+
+Measurements more than \(30\,\mathrm{mm}\) from the median face depth were
+removed as gross foreground or background outliers. A plane
+
+\[
+\mathbf{n}^{T}\mathbf{p}+d=0
+\]
+
+was fitted to the remaining points using singular value decomposition. Points
+with a plane residual greater than \(2.5\,\mathrm{mm}\) were rejected, and the
+plane was refitted using the inliers.
+
+The four selected corner rays were intersected with the fitted plane, and their
+mean defined the visible end-face center:
+
+\[
+{}^{C}\mathbf{p}_{\mathrm{face}}
+=
+\frac{1}{4}
+\sum_{i=1}^{4}
+{}^{C}\mathbf{p}_{i}.
+\]
+
+The sign of the plane normal was selected so that the outward normal pointed
+toward the camera. The push direction therefore pointed from the visible end
+face into the block:
+
+\[
+{}^{C}\mathbf{d}_{\mathrm{push}}
+=
+-{}^{C}\mathbf{n}_{\mathrm{outward}}.
+\]
+
+Given the measured block length \(L\), the physical block center was estimated
+as
+
+\[
+{}^{C}\mathbf{p}_{\mathrm{block}}
+=
+{}^{C}\mathbf{p}_{\mathrm{face}}
++
+\frac{L}{2}
+{}^{C}\mathbf{d}_{\mathrm{push}}.
+\]
+
+For the marker-based reference, the marker center was measured to be
+\(5\,\mathrm{mm}\) left of the block end-face center. The corresponding offset
+was applied in the marker frame:
+
+\[
+{}^{C}\mathbf{p}_{\mathrm{face,ref}}
+=
+{}^{C}\mathbf{t}_{M}
++
+{}^{C}R_{M}
+\begin{bmatrix}
+0.005 & 0 & 0
+\end{bmatrix}^{T}.
+\]
+
+The same half-block-length offset was then used to obtain the reference block
+center. One hundred stationary RGB-D frames were processed to measure
+localization success and temporal repeatability.
+
+\textbf{Results and Observations}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lc}
+\hline
+Metric & Result \\
+\hline
+Successful frames & \(100/100\) \\
+Detection rate & \(100.0\%\) \\
+Mean block center & 
+\(\begin{bmatrix}-0.047639 & -0.025418 & 0.444722\end{bmatrix}^{T}\,\mathrm{m}\) \\
+Translation standard deviation & 
+\(\begin{bmatrix}0.992 & 1.087 & 0.571\end{bmatrix}^{T}\,\mathrm{mm}\) \\
+Markerless--marker position difference & \(2.72\,\mathrm{mm}\) \\
+Mean push-direction angular deviation & \(2.08^\circ\) \\
+Markerless--marker push-direction difference & \(7.02^\circ\) \\
+\hline
+\end{tabular}
+\caption{Markerless block-localization results over 100 stationary frames.}
+\end{table}
+
+The markerless block-center estimate was obtained successfully in every frame.
+Its temporal standard deviation remained near \(1\,\mathrm{mm}\) per axis, and
+its mean differed from the marker-derived reference by only
+\(2.72\,\mathrm{mm}\). This indicates that local RGB-D geometry is sufficient
+for repeatable block-position estimation under the fixed setup.
+
+The block-center depth is greater than the approximately
+\(0.40\)--\(0.41\,\mathrm{m}\) distance to the visible end face because the
+center estimate is shifted into the block by half its length.
+
+The push direction had a mean temporal deviation of \(2.08^\circ\), indicating
+reasonable frame-to-frame repeatability. However, its mean differed from the
+marker-based direction by \(7.02^\circ\). The difference appears primarily
+systematic rather than temporal and may result from fitting depth to a small
+surface, neighboring-surface contamination, RealSense depth geometry, or
+imperfect marker alignment. Therefore, the local face is reliable for position
+refinement but may not provide the most accurate global push axis.
+
+This experiment is semi-automatic: it validates markerless 3D pose estimation
+after manual target selection, but it does not yet demonstrate automatic block
+identification.
+
+\textbf{Next Steps: Tower-Geometry Prior}
+
+Future perception will estimate a tower coordinate frame from the full tower
+point cloud. The tabletop normal will define the vertical axis, while planes
+fitted to the larger visible tower faces will define the two horizontal block
+axes. Large tower surfaces should provide a more stable orientation estimate
+than one small block end face.
+
+Using the known block dimensions, layer spacing, and alternating layer
+orientations, the tower frame will predict the nominal center and longitudinal
+axis of each left, middle, or right block slot:
+
+\[
+{}^{C}\mathbf{p}_{\mathrm{block,tower}}
+=
+{}^{C}T_{T}
+{}^{T}\mathbf{p}_{\mathrm{slot}}.
+\]
+
+The tower estimate and local face estimate will then have complementary roles:
+
+\begin{itemize}
+    \item Use the tower geometry to identify the target layer and block slot.
+    \item Use the tower axis as the primary push direction.
+    \item Use the local face estimate to refine the contact point and preserve
+    actual block displacement or protrusion.
+    \item Compare the two center and direction estimates to reject inconsistent
+    localizations.
+\end{itemize}
+
+The position and orientation consistency checks will be
+
+\[
+\mathbf{e}_{p}
+=
+{}^{C}\mathbf{p}_{\mathrm{block,local}}
+-
+{}^{C}\mathbf{p}_{\mathrm{block,tower}},
+\]
+
+and
+
+\[
+e_{\theta}
+=
+\cos^{-1}
+\left(
+{}^{C}\mathbf{d}_{\mathrm{local}}^{T}
+{}^{C}\mathbf{d}_{\mathrm{tower}}
+\right).
+\]
+
+This approach uses the tower as a structural prior without forcing every block
+to remain at its ideal position. The local estimate can therefore retain the
+individual block deviations that are relevant for contact and pushing.
+
+\section{Simulation: Setup Optimization and Kinematic Feasibility}
+
+\subsection{Goals}
+
+\begin{enumerate}
+    \item Find a tower position and orientation relative to the
+    robot base that allow access to the greatest number of
+    useful blocks.
+    \item Determine which block approaches and push motions are
+    feasible given the SO-101's kinematics, joint limits, and
+    surrounding obstacles.
+    \item Use the results to select physical setups for further
+    experiments in perception and motion planning.
+\end{enumerate}
+
+The SO-101 has five arm joints contributing to end-effector
+pose, excluding the gripper actuator. This restricts the
+achievable combinations of position and orientation. However,
+the feasibility of Jenga manipulation depends on the specific
+poses and motions required by the task.
+
+Camera-to-robot calibration remains a separate task.
+Simulation provides known geometry for studying reachability
+and selecting a suitable physical setup.
+
+\subsection{Experiments}
+
+\begin{enumerate}
+    \item \textbf{Validate the robot model.}
+
+    Load the SO-101 URDF and inspect joint axes, joint limits,
+    link dimensions, and the end-effector frame. Compare several
+    simulated joint configurations with corresponding physical
+    arm poses.
+
+    \textit{Knowledge:} configuration space, forward kinematics,
+    coordinate frames, and robot modeling.
+
+    \textit{Output:} a robot model suitable for initial
+    reachability experiments.
+
+    \item \textbf{Construct the task scene.}
+
+    Add the table, robot base, gripper geometry, and a Jenga
+    tower using measured block dimensions. Assign each block
+    an identity based on its layer and position within that
+    layer. Define candidate contact points and push directions.
+
+    \textit{Knowledge:} rigid transformations, scene geometry,
+    and collision models.
+
+    \textit{Output:} a parameterized scene with known block poses.
+
+    \item \textbf{Test individual target poses.}
+
+    For selected blocks, define approach, contact, end-of-push,
+    and retreat poses. Solve inverse kinematics and check the
+    resulting position and orientation errors against explicit
+    tolerances.
+
+    Specify only the orientation constraints needed for the
+    intended contact, allowing other components to vary where
+    appropriate.
+
+    \textit{Knowledge:} inverse kinematics, task constraints,
+    and joint limits.
+
+    \textit{Output:} initial examples of feasible poses and
+    poses for which no solution was found.
+
+    \item \textbf{Jointly sweep tower position and orientation.}
+
+    Define a tower setup relative to the robot base as
+    \[
+        s = (x,y,\theta),
+    \]
+    where $x,y$ specify the tower's horizontal position and
+    $\theta$ specifies its yaw. Initially, keep tower height
+    and robot base placement fixed.
+
+    Evaluate the joint grid
+    \[
+        \mathcal{S}
+        = \mathcal{X} \times \mathcal{Y} \times \Theta.
+    \]
+
+    For each setup, test candidate blocks and push directions.
+    Position and yaw must be evaluated together because their
+    effects on reachability interact.
+
+    \textit{Knowledge:} workspace, task space, parameter search,
+    and experimental design.
+
+    \textit{Output:} reachability maps indexed by tower
+    position and yaw, followed by finer sampling near
+    promising setups.
+
+    \item \textbf{Evaluate complete motion sequences.}
+
+    For promising setups, check
+    \[
+        \mathrm{approach}
+        \rightarrow \mathrm{contact}
+        \rightarrow \mathrm{push}
+        \rightarrow \mathrm{retreat}.
+    \]
+
+    Check intermediate configurations, joint limits,
+    continuity, and unintended collisions with the table,
+    tower, and robot itself. Permit intended contact between
+    the tool and target block.
+
+    \textit{Knowledge:} configuration-space paths,
+    collision checking, and Cartesian motion constraints.
+
+    \textit{Output:} candidate push sequences that satisfy
+    the modeled geometric and kinematic constraints.
+
+    \item \textbf{Validate promising setups physically.}
+
+    Recreate selected simulated layouts and compare actual
+    approach poses and motion clearance with predictions.
+    Record discrepancies and refine the model as needed.
+
+    \textit{Knowledge:} model validation and simulation-to-real
+    differences.
+
+    \textit{Output:} a physically tested setup and a clearer
+    scope for subsequent manipulation experiments.
+\end{enumerate}
+
+\subsection{Evaluation}
+
+For each setup, record:
+\begin{itemize}
+    \item Number of blocks with feasible contact poses.
+    \item Number of blocks with feasible complete push sequences.
+    \item Coverage across layers and alternating block directions.
+    \item Position and orientation errors.
+    \item Joint-limit margins and unintended collision clearance.
+\end{itemize}
+
+A possible setup score is
+\[
+    N_{\mathrm{push}}(s)
+    =
+    \sum_{b \in \mathcal{B}}
+    \mathbf{1}
+    \left[
+        \text{at least one feasible push sequence exists
+        for block } b \text{ under setup } s
+    \right].
+\]
+
+Use multiple IK initializations before interpreting solver
+failure; failure to find a solution does not by itself prove
+that a pose is unreachable.
+
+These experiments establish geometric and kinematic
+feasibility. Successful block removal and tower stability
+also depend on contact forces, friction, and control, which
+require later experiments.
+
+\subsection{Connection to the Project}
+
+Validated robot model and task scene
+$\rightarrow$ joint setup search
+$\rightarrow$ candidate motion sequences
+$\rightarrow$ physical validation
+$\rightarrow$ selected setup for perception and motion planning.
+
+Camera calibration can proceed separately and support the
+eventual integration of perception with robot motion.
+
+\section{Simulation: Setup and Kinematic Feasibility}
+
+\subsection{Goals and Model}
+
+\begin{itemize}
+    \item \textbf{Motivation:} Physical trials showed that position and orientation jointly limit block access. Simulation allows systematic testing of tower placement without repeatedly rearranging the hardware. Camera-to-robot calibration remains a separate task.
+
+    \item \textbf{Setup:} Loaded the official SO-101 model in MuJoCo on Apple Silicon, inspected joint configurations, and added a fixed tower with alternating layer orientations. The current model uses 10 layers of $75\times25\times15$\,mm blocks. Indices are zero-based: bottom layer $0$; blocks $0,1,2$.
+
+    \item \textbf{Tool frame:} Confirmed that \texttt{gripperframe} is at the gripper tip and its local $+x$ axis points outward. IK varies the five arm joint angles while holding the gripper opening fixed.
+\end{itemize}
+
+\subsection{Initial Single-Block Test}
+
+For one block, let $c_b$ be its center, $a_b$ its unit length axis, and $\sigma\in\{-1,+1\}$ select an end face. In world coordinates,
+\[
+    p_c=c_b+\sigma\frac{L}{2}a_b,
+    \qquad d=-\sigma a_b,
+    \qquad p_t=p_c-\delta d,
+\]
+where $p_c$ is the contact point, $d$ the inward push direction, and $\delta=0.03$\,m the approach offset. Bounded numerical IK uses forward kinematics to minimize target errors subject to $q_{\min}\leq q\leq q_{\max}$.
+
+\begin{itemize}
+    \item \textbf{Initial criterion:} Position error $\leq2$\,mm and tool-to-push angle $\leq5^\circ$. The objective encouraged exact alignment of the tool's forward axis with $d$.
+
+    \item \textbf{Challenge:} One visually plausible configuration produced $2.2$\,mm position error and $53.6^\circ$ direction error. Position-only IK could reach the target, but discarded the necessary front-facing contact requirement. Strict head-on alignment was more restrictive than intended: the side of the gripper tip can also contact the block.
+\end{itemize}
+
+\subsection{Modified IK: Orientation Cone and Multiple Initial Guesses}
+
+Let $p(q),R(q)$ be the tool pose and $e_x=[1,0,0]^T$. Define
+\[
+    \alpha(q)=\arccos\!\left((R(q)e_x)^T d\right).
+\]
+The revised objective is
+\[
+    \min_{q_{\min}\leq q\leq q_{\max}}
+    \left\|\frac{p(q)-p_t}{\epsilon_p}\right\|^2
+    +\left[\frac{\max(0,\alpha(q)-\alpha_{\max})}{s_\alpha}\right]^2,
+\]
+with $\epsilon_p=0.002$\,m, $\alpha_{\max}=60^\circ$, and $s_\alpha=5^\circ$ (angles converted to radians in code). Orientation has zero penalty inside the cone. The $60^\circ$ allowance is an initial experimental setting, not a measured contact limit.
+
+\begin{itemize}
+    \item \textbf{Acceptance:} Independently check $\|p(q)-p_t\|\leq\epsilon_p$ and $\alpha(q)\leq\alpha_{\max}$; optimizer termination alone is insufficient.
+
+    \item \textbf{Local minima:} Try the configured initial joint pose plus 10 repeatable random guesses, stopping at the first accepted solution. These guesses initialize optimization, not a robot trajectory. Failure means ``no solution found,'' not proven unreachability.
+\end{itemize}
+
+\subsection{Automated Placement Sweep and Current Scope}
+
+\begin{itemize}
+    \item \textbf{Joint search:} Evaluate $(x,y,\psi)\in\mathcal{X}\times\mathcal{Y}\times\Psi$ because tower position and yaw interact. The initial grid uses $x\in\{0.25,0.30,0.35\}$\,m, $y\in\{-0.10,0,0.10\}$\,m, and $\psi\in\{30^\circ,45^\circ,60^\circ\}$.
+
+    \item \textbf{Implementation:} Refactored \texttt{sim\_test.py} into reusable scene-building and IK functions, with adjustable settings at the top. Test all three blocks from both ends on zero-based layers $1,2,4,5,7,8$. Save per-end errors and joint angles to CSV; rank setups by unique blocks with an accepted pose, counting each block once.
+
+    \item \textbf{Scope:} The sweep is implemented; a preferred physical layout has not yet been established. Current results indicate endpoint kinematic feasibility at the approach target. Next checks are unintended collisions, approach-to-contact continuity, and push/retreat feasibility before physical validation.
+\end{itemize}
+
+\subsection{Collision-Aware Motion Validation}
+
+Endpoint IK establishes a configuration at the approach target, but does not establish that the robot can move there or contact the block without interference. The experiment was extended to evaluate complete access sequences.
+
+\begin{itemize}
+    \item \textbf{Code organization:} Separated reusable scene construction and IK into \texttt{sim\_core.py}, collision checking and motion planning into \texttt{motion\_planning.py}, and experiment settings, sweeps, CSV output, and visualization into \texttt{config\_sweep.py}. Added short explanatory comments to support learning.
+
+    \item \textbf{Motion stages:} From the same configured starting pose, first plan to the pre-contact target using direct joint interpolation, with RRT-Connect as a fallback. Then follow the final $3$\,cm Cartesian approach using IK waypoints spaced $2$\,mm apart, initializing each solve from the preceding configuration. Test up to three distinct pre-contact IK candidates.
+
+    \item \textbf{Validation:} Check joint limits and unintended robot--tower, robot--floor, and self-collisions. Sample joint-space segments with at most $2^\circ$ change per joint between checks. During the final approach, also verify intermediate tool position and orientation. Count each block once if either end passes the complete sequence.
+\end{itemize}
+
+\subsection{Challenges and Revised Acceptance Rules}
+
+The first five-layout motion test found collision-free endpoints and transit paths for all $88$ accepted pre-contact cases, but no complete approaches: $75$ ended in collision and $13$ exceeded a joint-jump threshold.
+
+\begin{itemize}
+    \item \textbf{Contact-definition mismatch:} The initial validator permitted intended contact only at the final sample and required \texttt{gripperframe} near the block-face center. This rejected potentially acceptable side contact occurring before the reference point reached its nominal destination. The orientation cone relaxed tool direction, but did not itself define acceptable physical contact surfaces.
+
+    \item \textbf{Revised contact goal:} Permit any surface of the designated finger meshes within an initial, adjustable $25$\,mm radius of \texttt{gripperframe} to contact the selected block's end face. Contact need not occur at the face center. Stop at the first detected acceptable touch, using a $0.1$\,mm near-touch tolerance and bisection between the last clear sample and the detected event. Continue rejecting neighboring-block contact, contact outside the tip region, and contact on the wrong block face.
+
+    \item \textbf{Collision geometry:} MuJoCo checks mesh collisions using convex hulls, which can fill concavities and conservatively overestimate occupied space. Inspected the gripper meshes and reproduced two failures using the original mesh triangles; those failure poses contained actual surface intersections, rather than solely hull artifacts. However, selected-block intersection after advancing past first touch does not imply that the earlier intended contact was invalid.
+
+    \item \textbf{Joint continuity:} The original $12^\circ$ limit on consecutive IK solutions was an arbitrary diagnostic threshold, not a hardware or velocity limit. Replaced automatic rejection with logging of the largest joint change and warning count. Larger changes must still pass intermediate collision, position, and angle checks.
+\end{itemize}
+
+\subsection{Updated Results and Interpretation}
+
+The newest five-layout run retained the same pre-contact IK and transit classifications. Of the $88$ passing pre-contact cases, $75$ completed the revised approach sequence. The remaining approach failures were nine neighboring-layer collisions and four IK failures.
+
+\begin{center}
+\begin{tabular}{rrrcc}
+\hline
+$x$ (m) & $y$ (m) & Yaw & Complete blocks & Mean path (rad) \\
+\hline
+0.40 & -0.10 & $30^\circ$ & $17/18$ & 2.22 \\
+0.40 &  0.00 & $45^\circ$ & $17/18$ & 2.56 \\
+0.30 &  0.00 & $45^\circ$ & $17/18$ & 3.10 \\
+0.40 &  0.10 & $60^\circ$ & $13/18$ & 2.27 \\
+0.50 &  0.00 & $45^\circ$ & $11/18$ & 2.63 \\
+\hline
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+    \item \textbf{Leading candidate:} $(0.40,-0.10)$\,m at $30^\circ$ ties for highest coverage and has the shortest mean joint-space path among the tied layouts. Its only unsuccessful tested block is layer $2$, block $1$. Path length is a heuristic tie-breaker, not execution time.
+
+    \item \textbf{Evidence supporting the revisions:} Successful approaches stop with \texttt{gripperframe} approximately $5.3$--$21.5$\,mm from its nominal destination. Eight accepted approaches have joint-jump warnings, confirming that exceeding $12^\circ$ does not automatically invalidate the modeled motion.
+
+    \item \textbf{Scope and next step:} These results establish sampled, model-based access to initial contact for the tested blocks. Inspect representative successful contacts and remaining collisions before expanding the placement sweep. Push/retreat feasibility, force interaction, tower stability, and hardware validation remain separate steps. A failed search does not prove physical impossibility.
+\end{itemize}
+
+\subsection{Collision-Checked Approach Planning}
+
+\begin{itemize}
+    \item \textbf{Motivation:} Endpoint IK does not establish that the robot can reach a block without collision. Extended evaluation to include transit from a common initial pose and a straight final approach from the $3$\,cm standoff.
+
+    \item \textbf{Method:} Attempt direct joint-space transit, with RRT-Connect as a fallback. Generate final-approach IK waypoints at $2$\,mm spacing and check intermediate configurations at joint increments no larger than $2^\circ$. Check joint limits, self-collisions, and unintended table/tower contacts.
+
+    \item \textbf{Implementation:} Separate scene construction and IK, reusable motion planning, and sweep/replay logic into \texttt{sim\_core.py}, \texttt{motion\_planning.py}, and \texttt{config\_sweep.py}.
+\end{itemize}
+
+\subsection{Challenges and Revised Validation}
+
+\begin{itemize}
+    \item \textbf{Physical contact versus tool-frame target:} A finger surface can touch the block before \texttt{gripperframe} reaches the nominal target. Requiring continued motion toward that target caused premature-contact rejection or penetration.
+
+    \item \textbf{Revised contact goal:} Accept either finger's front, side, or other surface within $25$\,mm of \texttt{gripperframe}, provided contact is on the selected block end face and no unintended collision occurs. Stop at first acceptable touch, refining its location by bisection; use a $0.1$\,mm contact-gap tolerance.
+
+    \item \textbf{Collision geometry:} MuJoCo uses convex representations of mesh collision geometry, which can differ from the visible surface. Inspect reported geometry pairs and contact points before interpreting a rejection as physical impossibility.
+
+    \item \textbf{Joint jumps:} Changed the $12^\circ$ waypoint-to-waypoint threshold from a rejection criterion to a diagnostic warning. Large changes require checking the intermediate motion; the threshold is not a physical joint-speed limit.
+
+    \item \textbf{Search limitations:} A colliding path or failed IK/planning search does not prove that every alternative configuration or approach is impossible.
+\end{itemize}
+
+\subsection{Fine Sweep and Coverage Results}
+
+\begin{itemize}
+    \item \textbf{Grid:} Swept $x=28$--$42$\,cm and $y=-10$--$0$\,cm in $2$\,cm increments, with yaw $30^\circ$--$45^\circ$ in $5^\circ$ increments: $192$ layouts and $6912$ block-end tests.
+
+    \item \textbf{Results:} Found $2223$ accepted paths to first contact. Seven layouts covered all $18$ tested blocks when either end was sufficient. Saved settings and paths for reproducible visual replay.
+
+    \item \textbf{Scope revision:} Visual inspection showed that successful touch does not guarantee clearance for pushing. Defer middle-block pushing and target blocks $0$ and $2$, while retaining all blocks as collision obstacles.
+
+    \item \textbf{Coverage clarification:} Both $(40,-10,30^\circ)$ and $(36,0,45^\circ)$ covered all $12$ tested side blocks, but only $12/24$ ends. Both reached end $-1$ on axis $A$ (even layers) and end $+1$ on axis $B$ (odd layers). Neither demonstrated both-end access or collision-free pushing.
+\end{itemize}
+
+\subsection{Candidate Layout and Next Step}
+
+The layout $(40,-10,30^\circ)$ is a provisional candidate for block-$2$
+push tests. Its offset and distance may improve arm posture and clearance,
+but this advantage has not been established. Relative to the base-to-tower
+direction, its yaw is approximately $44^\circ$, compared with $45^\circ$
+for $(36,0,45^\circ)$; both therefore present approximately diagonal access.
+
+Next, compare the two layouts using the same short push distance on both
+axes, allowing the target block to move and recording unintended collision
+onset. Current validation ends at first contact and does not establish
+push/retreat feasibility, tower stability, or physical reliability.
 
 \end{document}
